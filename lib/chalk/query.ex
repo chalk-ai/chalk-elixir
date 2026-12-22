@@ -118,26 +118,25 @@ defmodule Chalk.Query do
 
   @startup_hint "This query engine is scaling up from zero. Please retry in a moment."
 
-  defp explain_startup({:ok, %Tesla.Env{status: 503, body: body} = env}) do
+  defp explain_startup({:ok, %Tesla.Env{status: 503, body: body} = env} = response) do
     error = if is_map(body), do: body, else: %{"message" => body}
-    message = error["message"] || error["detail"]
-    error = if error["detail"] == message, do: Map.delete(error, "detail"), else: error
 
-    {:ok,
-     %{env | body: Map.merge(error, %{"status" => 503, "message" => query_message(message)})}}
+    if gateway_error?(error["message"] || error["detail"]) do
+      updated = Map.merge(error, %{"status" => 503, "message" => @startup_hint})
+      {:ok, %{env | body: updated}}
+    else
+      response
+    end
   end
 
   defp explain_startup(response), do: response
 
-  defp query_message(message) when is_binary(message) do
+  defp gateway_error?(message) when is_binary(message) do
     prefix = message |> binary_part(0, min(byte_size(message), 512)) |> String.downcase()
-
-    if String.contains?(prefix, ["no healthy upstream", "upstream connect error"]),
-      do: @startup_hint,
-      else: message
+    String.contains?(prefix, ["no healthy upstream", "upstream connect error"])
   end
 
-  defp query_message(message), do: message
+  defp gateway_error?(_), do: false
 
   defp map_query_response(body) do
     Poison.Decode.decode(body, %{
