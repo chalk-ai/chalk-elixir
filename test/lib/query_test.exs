@@ -20,7 +20,7 @@ defmodule Chalk.QueryTest do
       params = %{inputs: {status, body}, outputs: []}
       assert {:error, message} = Chalk.Query.online(params, %{client: Stub})
       assert message =~ body
-      assert String.contains?(message, "may be starting up") == hint
+      assert String.contains?(message, "may be scaling back up") == hint
     end
   end
 end

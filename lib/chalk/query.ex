@@ -116,7 +116,7 @@ defmodule Chalk.Query do
     |> c.handle_response(&map_query_response(&1))
   end
 
-  @startup_hint "The Chalk engine may be starting up after inactivity. Retry your query with exponential backoff for up to 2 minutes."
+  @startup_hint "The query engine is temporarily unavailable. It may be scaling back up after a period of inactivity. Retry your query in a few seconds."
 
   defp explain_startup({:ok, %Tesla.Env{status: 503, body: body} = env} = response)
        when is_binary(body) do
