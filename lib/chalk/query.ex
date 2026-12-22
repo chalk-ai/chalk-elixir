@@ -112,8 +112,31 @@ defmodule Chalk.Query do
     |> struct(method: :post, endpoint: endpoint, body: params)
     |> Request.add_metadata(config)
     |> c.send_request(Client.new(config))
+    |> explain_startup()
     |> c.handle_response(&map_query_response(&1))
   end
+
+  @startup_hint "This query engine is scaling up from zero. Please retry in a moment."
+
+  defp explain_startup({:ok, %Tesla.Env{status: 503, body: body} = env} = response) do
+    error = if is_map(body), do: body, else: %{"message" => body}
+
+    if gateway_error?(error["message"] || error["detail"]) do
+      updated = Map.merge(error, %{"status" => 503, "message" => @startup_hint})
+      {:ok, %{env | body: updated}}
+    else
+      response
+    end
+  end
+
+  defp explain_startup(response), do: response
+
+  defp gateway_error?(message) when is_binary(message) do
+    prefix = message |> binary_part(0, min(byte_size(message), 512)) |> String.downcase()
+    String.contains?(prefix, ["no healthy upstream", "upstream connect error"])
+  end
+
+  defp gateway_error?(_), do: false
 
   defp map_query_response(body) do
     Poison.Decode.decode(body, %{
