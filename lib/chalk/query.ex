@@ -112,8 +112,25 @@ defmodule Chalk.Query do
     |> struct(method: :post, endpoint: endpoint, body: params)
     |> Request.add_metadata(config)
     |> c.send_request(Client.new(config))
+    |> explain_startup()
     |> c.handle_response(&map_query_response(&1))
   end
+
+  @startup_hint "The Chalk engine may be starting up after inactivity. Retry your query with exponential backoff for up to 2 minutes."
+
+  defp explain_startup({:ok, %Tesla.Env{status: 503, body: body} = env} = response)
+       when is_binary(body) do
+    prefix = body |> binary_part(0, min(byte_size(body), 512)) |> String.downcase()
+
+    if String.contains?(prefix, ["no healthy upstream", "upstream connect error"]) and
+         not String.contains?(prefix, String.downcase(@startup_hint)) do
+      {:ok, %{env | body: @startup_hint <> " " <> body}}
+    else
+      response
+    end
+  end
+
+  defp explain_startup(response), do: response
 
   defp map_query_response(body) do
     Poison.Decode.decode(body, %{
