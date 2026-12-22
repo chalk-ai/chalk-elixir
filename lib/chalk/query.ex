@@ -116,21 +116,28 @@ defmodule Chalk.Query do
     |> c.handle_response(&map_query_response(&1))
   end
 
-  @startup_hint "The query engine is temporarily unavailable. It may be scaling back up after a period of inactivity. Retry your query in a few seconds."
+  @startup_hint "This query engine is scaling up from zero. Please retry in a moment."
 
-  defp explain_startup({:ok, %Tesla.Env{status: 503, body: body} = env} = response)
-       when is_binary(body) do
-    prefix = body |> binary_part(0, min(byte_size(body), 512)) |> String.downcase()
+  defp explain_startup({:ok, %Tesla.Env{status: 503, body: body} = env}) do
+    error = if is_map(body), do: body, else: %{"message" => body}
+    message = error["message"] || error["detail"]
+    error = if error["detail"] == message, do: Map.delete(error, "detail"), else: error
 
-    if String.contains?(prefix, ["no healthy upstream", "upstream connect error"]) and
-         not String.contains?(prefix, String.downcase(@startup_hint)) do
-      {:ok, %{env | body: @startup_hint <> " " <> body}}
-    else
-      response
-    end
+    {:ok,
+     %{env | body: Map.merge(error, %{"status" => 503, "message" => query_message(message)})}}
   end
 
   defp explain_startup(response), do: response
+
+  defp query_message(message) when is_binary(message) do
+    prefix = message |> binary_part(0, min(byte_size(message), 512)) |> String.downcase()
+
+    if String.contains?(prefix, ["no healthy upstream", "upstream connect error"]),
+      do: @startup_hint,
+      else: message
+  end
+
+  defp query_message(message), do: message
 
   defp map_query_response(body) do
     Poison.Decode.decode(body, %{
